@@ -4,7 +4,6 @@ using UnityEngine.EventSystems;
 
 public class Astro : MonoBehaviour, IPointerDownHandler, IEditable, IDragHandler
 {
-    public static event Action<IEditable> OnEditableClicked;
     public event Action OnEditableDragged;
 
     [Header("Settings")]
@@ -223,7 +222,7 @@ public class Astro : MonoBehaviour, IPointerDownHandler, IEditable, IDragHandler
     {
         if(eventData.button != PointerEventData.InputButton.Left) return;
 
-        OnEditableClicked?.Invoke(this);
+        IEditable.RaiseEditableClicked(this);
     }
 
     public void UpdateBodyRadius(float radius)

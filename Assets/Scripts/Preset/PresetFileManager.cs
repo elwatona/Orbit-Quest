@@ -129,7 +129,7 @@ public static class PresetFileManager
                 new PresetSection
                 {
                     Id = PlayerSpawnPresetModule.ModuleId,
-                    Payload = JsonUtility.ToJson(new PlayerSpawnPresetPayload { Position = legacy.PlayerSpawnPoint })
+                    Payload = "{\"Position\":" + JsonUtility.ToJson(legacy.PlayerSpawnPoint) + "}"
                 }
             }
         };

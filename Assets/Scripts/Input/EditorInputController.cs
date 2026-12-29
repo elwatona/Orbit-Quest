@@ -20,6 +20,10 @@ public class EditorInputController : MonoBehaviour
         Vector3 cursorWorldPosition = _playerData.CursorWorld;
         cursorWorldPosition.y = 0f;
         _spawnPointGameObject.position = cursorWorldPosition;
+
+        TransformOrbiter spawnOrbiter = _spawnPointGameObject.GetComponent<TransformOrbiter>();
+        if (spawnOrbiter != null)
+            spawnOrbiter.SyncToTargets();
     }
 
     public void SpawnPlanet(InputAction.CallbackContext context)

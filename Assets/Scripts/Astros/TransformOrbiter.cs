@@ -18,6 +18,7 @@ public class TransformOrbiter : MonoBehaviour
     [Header("Path (multi target)")]
     [Tooltip("Body transform for collision margin (e.g. Base child). If unset, finds child named \"Base\".")]
     [SerializeField] Transform _orbiterBodyTransform;
+    [SerializeField] LevelData _levelData;
 
     private float _meanAnomaly;
     private Vector3 _focus;
@@ -38,7 +39,7 @@ public class TransformOrbiter : MonoBehaviour
     public float Speed => _speed;
     public float Radius => _radius;
     public float Eccentricity => _eccentricity;
-    public IEditable[] TargetsEditable => _editableTargets;
+    public IEditable[] TargetsEditable => _editableTargets ?? Array.Empty<IEditable>();
 
     bool HasValidTargets()
     {
@@ -55,34 +56,47 @@ public class TransformOrbiter : MonoBehaviour
     void Awake()
     {
         _astro = GetComponent<Astro>();
-        if (_astro != null && _astro.OrbitPathRenderer != null)
-            _pathLine = new OrbitPathLine(_astro.OrbitPathRenderer);
+        LineRenderer pathRenderer = _astro != null ? _astro.OrbitPathRenderer : null;
+        if (pathRenderer == null)
+        {
+            Transform pathTransform = transform.Find("Orbit Path");
+            if (pathTransform != null)
+                pathRenderer = pathTransform.GetComponent<LineRenderer>();
+        }
+        if (pathRenderer != null)
+            _pathLine = new OrbitPathLine(pathRenderer);
     }
 
     void LateUpdate()
     {
-        if (_pathLine == null || _astro == null)
+        if (_pathLine == null)
             return;
 
-        bool enablePathRenderer = _astro.CurrentGameState != GameState.Contemplative;
+        bool enablePathRenderer = CurrentGameState() != GameState.Contemplative;
         int count = enablePathRenderer ? CopyOrbitPolyline(_orbitPathBuffer) : 0;
         _pathLine.Update(enablePathRenderer, _orbitPathBuffer, count);
     }
 
+    GameState CurrentGameState()
+    {
+        if (_astro != null)
+            return _astro.CurrentGameState;
+        if (_levelData != null)
+            return _levelData.CurrentState;
+        return GameState.None;
+    }
+
     void OnEnable()
     {
-        IEditable[] editableTargets = new IEditable[_targets.Length];
+        if (_targets == null)
+            _targets = Array.Empty<Transform>();
+
         CleanNullTargets();
+        BindEditableTargets();
         if (!HasValidTargets())
             return;
-        
-        for(int i = 0; i < _targets.Length; i++)
-        {
-            _targets[i].TryGetComponent(out IEditable editable);
-            if(editable != null) editableTargets[i] = editable;
-        }
-        _editableTargets = editableTargets;
-        foreach(IEditable target in _editableTargets) target.OnEditableDragged += SyncToTargets;
+
+        SubscribeToTargets();
 
         if (!_radiusInitializedFromDistance)
         {
@@ -495,6 +509,48 @@ public class TransformOrbiter : MonoBehaviour
         CleanNullTargets();
     }
 
+    void BindEditableTargets()
+    {
+        if (_targets == null || _targets.Length == 0)
+        {
+            _targets = Array.Empty<Transform>();
+            _editableTargets = Array.Empty<IEditable>();
+            return;
+        }
+
+        int validCount = 0;
+        for (int i = 0; i < _targets.Length; i++)
+        {
+            if (_targets[i] != null && _targets[i].TryGetComponent(out IEditable editable) && editable != null)
+                validCount++;
+        }
+
+        if (validCount == 0)
+        {
+            _targets = Array.Empty<Transform>();
+            _editableTargets = Array.Empty<IEditable>();
+            return;
+        }
+
+        Transform[] validTransforms = new Transform[validCount];
+        IEditable[] validEditables = new IEditable[validCount];
+        int writeIndex = 0;
+        for (int i = 0; i < _targets.Length; i++)
+        {
+            if (_targets[i] == null)
+                continue;
+            if (!_targets[i].TryGetComponent(out IEditable editable) || editable == null)
+                continue;
+
+            validTransforms[writeIndex] = _targets[i];
+            validEditables[writeIndex] = editable;
+            writeIndex++;
+        }
+
+        _targets = validTransforms;
+        _editableTargets = validEditables;
+    }
+
     void CleanNullTargets()
     {
         if (_targets == null || _targets.Length == 0) return;
@@ -529,22 +585,52 @@ public class TransformOrbiter : MonoBehaviour
     {
         if (targets == null)
             targets = Array.Empty<IEditable>();
-        foreach (IEditable target in _editableTargets) target.OnEditableDragged -= SyncToTargets;
-        foreach (IEditable target in targets) target.OnEditableDragged += SyncToTargets;
-        _targets = targets.Select(target => target.transform).ToArray();
-        _editableTargets = targets;
+
+        UnsubscribeFromTargets();
+
+        int validCount = 0;
+        for (int i = 0; i < targets.Length; i++)
+        {
+            if (targets[i] != null)
+                validCount++;
+        }
+
+        IEditable[] validTargets = validCount == 0
+            ? Array.Empty<IEditable>()
+            : new IEditable[validCount];
+        int writeIndex = 0;
+        for (int i = 0; i < targets.Length; i++)
+        {
+            if (targets[i] != null)
+                validTargets[writeIndex++] = targets[i];
+        }
+
+        _targets = validTargets.Select(target => target.transform).ToArray();
+        _editableTargets = validTargets;
+        SubscribeToTargets();
         SyncToTargets();
     }
     private void SubscribeToTargets()
     {
+        if (_editableTargets == null)
+            return;
+
         foreach (IEditable target in _editableTargets) 
         {
-            target.OnEditableDragged += SyncToTargets;
+            if (target != null)
+                target.OnEditableDragged += SyncToTargets;
         }
     }
     private void UnsubscribeFromTargets()
     {
-        foreach (IEditable target in _editableTargets) target.OnEditableDragged -= SyncToTargets;
+        if (_editableTargets == null)
+            return;
+
+        foreach (IEditable target in _editableTargets)
+        {
+            if (target != null)
+                target.OnEditableDragged -= SyncToTargets;
+        }
     }
 
     public void SetSpeed(float value)

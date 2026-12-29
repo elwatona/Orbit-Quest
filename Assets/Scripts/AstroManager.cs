@@ -19,7 +19,7 @@ public class AstroManager : MonoBehaviour, ILimitable
             AstroPresetEntry entry = _astros[i].ToAstroPresetEntry();
             EditableData editableData = entry.EditableData;
             EditableOrbiterData orbiter = editableData.orbiter;
-            orbiter.targetIndices = GetTargetIndices(orbiter.targets, _astros);
+            orbiter.targetIndices = GetAstroTargetIndices(orbiter.targets);
             editableData.orbiter = orbiter;
             entry.EditableData = editableData;
             astroPresetEntries[i] = entry;
@@ -37,6 +37,7 @@ public class AstroManager : MonoBehaviour, ILimitable
     }
     private void ClearAstros()
     {
+        ClearSpawnOrbiterTargets();
         foreach (Astro astro in _astros)
         {
             _astroFactory.Release(astro);
@@ -67,9 +68,17 @@ public class AstroManager : MonoBehaviour, ILimitable
         for (int i = 0; i < astroPresetEntries.Length; i++)
         {
             if (!_astros[i].HasOrbiter()) continue;
-            IEditable[] targets = GetTargetsFromIndexes(astroPresetEntries[i].EditableData.orbiter.targetIndices, _astros);
+            IEditable[] targets = GetAstrosFromTargetIndices(astroPresetEntries[i].EditableData.orbiter.targetIndices);
             _astros[i].UpdateOrbiterTargets(targets);
         }
+    }
+    public int[] GetAstroTargetIndices(IEditable[] targets)
+    {
+        return GetTargetIndices(targets, _astros);
+    }
+    public IEditable[] GetAstrosFromTargetIndices(int[] targetIndexes)
+    {
+        return GetTargetsFromIndexes(targetIndexes, _astros);
     }
     private static int[] GetTargetIndices(IEditable[] targets, List<Astro> astros)
     {
@@ -141,7 +150,46 @@ public class AstroManager : MonoBehaviour, ILimitable
             other.UpdateOrbiterTargets(filtered);
         }
 
+        RemoveAstroFromSpawnTargets(editable);
+
         _astros.Remove(astro);
         _astroFactory.Release(astro);
+    }
+    void ClearSpawnOrbiterTargets()
+    {
+        SpawnAnchor spawnAnchor = GetSpawnAnchor();
+        if (spawnAnchor == null) return;
+        spawnAnchor.UpdateOrbiterTargets(System.Array.Empty<IEditable>());
+    }
+    void RemoveAstroFromSpawnTargets(IEditable editable)
+    {
+        SpawnAnchor spawnAnchor = GetSpawnAnchor();
+        if (spawnAnchor == null) return;
+
+        IEditable[] targets = spawnAnchor.Data.orbiter.targets;
+        if (targets == null || targets.Length == 0) return;
+
+        int keepCount = 0;
+        for (int t = 0; t < targets.Length; t++)
+        {
+            if (targets[t] != editable)
+                keepCount++;
+        }
+        if (keepCount == targets.Length) return;
+
+        IEditable[] filtered = keepCount == 0
+            ? System.Array.Empty<IEditable>()
+            : new IEditable[keepCount];
+        int index = 0;
+        for (int t = 0; t < targets.Length; t++)
+        {
+            if (targets[t] != editable)
+                filtered[index++] = targets[t];
+        }
+        spawnAnchor.UpdateOrbiterTargets(filtered);
+    }
+    SpawnAnchor GetSpawnAnchor()
+    {
+        return _playerSpawnPoint != null ? _playerSpawnPoint.GetComponent<SpawnAnchor>() : null;
     }
 }

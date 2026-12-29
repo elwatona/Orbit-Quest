@@ -4,6 +4,10 @@ public interface IEditable
 {
     event Action OnEditableDragged;
     static event Action<IEditable> OnEditableClicked;
+    static void RaiseEditableClicked(IEditable editable)
+    {
+        OnEditableClicked?.Invoke(editable);
+    }
     Transform transform { get; }
     EditableData Data { get; } 
     void Selected();

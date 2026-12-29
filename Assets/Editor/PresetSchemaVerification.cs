@@ -29,6 +29,10 @@ public static class PresetSchemaVerification
             RemovingOrbModuleKeepsOrbSection(files);
             NextSaveWritesVersionTwoAndKeepsUnknownSections(files);
             ReadDoesNotWriteDisk(files);
+            BareSpawnCaptureAndApplyDoesNotThrow();
+            LegacySpawnApplyClearsOrbiterTargets();
+            NewSpawnPayloadResolvesTargetsAfterAstros();
+            SpawnCaptureIncludesOrbitData();
             SceneWiringMatchesSchema();
 
             Debug.Log("PRESET_VERIFICATION_OK");
@@ -430,8 +434,148 @@ public static class PresetSchemaVerification
         Expect(limits != null && AssetDatabase.GetAssetPath(limits).EndsWith("Level Limits.asset"), "scene limits");
         Expect(spawn != null && spawn.name == "SpawnPoint", "scene spawn");
         Expect(player != null && AssetDatabase.GetAssetPath(player).EndsWith("PlayerData.asset"), "scene player data");
+        Expect(spawn.GetComponent<SpawnAnchor>() != null, "scene spawn is missing SpawnAnchor");
+        Expect(spawn.GetComponent<TransformOrbiter>() != null, "scene spawn is missing TransformOrbiter");
+        Expect(spawn.GetComponent<Astro>() == null, "scene spawn must not be an Astro");
+        Collider spawnCollider = spawn.GetComponent<Collider>();
+        Expect(spawnCollider != null && spawnCollider.isTrigger, "scene spawn needs a trigger collider");
+        Transform orbitPath = spawn.Find("Orbit Path");
+        Expect(orbitPath != null, "scene spawn is missing Orbit Path");
+        Expect(orbitPath.GetComponent<LineRenderer>() != null, "scene spawn Orbit Path needs a LineRenderer");
 
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+    }
+
+    static void BareSpawnCaptureAndApplyDoesNotThrow()
+    {
+        using Fixture fixture = Fixture.Create(withSentinel: false);
+        fixture.Spawn.position = new Vector3(1f, 2f, 3f);
+        var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
+        try
+        {
+            string payload = module.Capture(fixture.Context);
+            Expect(payload.Contains("\"Position\""), "bare spawn capture omitted Position");
+            Expect(!payload.Contains("\"Speed\""), "bare spawn capture included Speed");
+            fixture.Spawn.position = Vector3.zero;
+            module.Apply(payload, fixture.Context);
+            ExpectNear(fixture.Spawn.position.x, 1f, "bare spawn apply x");
+            ExpectNear(fixture.Spawn.position.y, 2f, "bare spawn apply y");
+            ExpectNear(fixture.Spawn.position.z, 3f, "bare spawn apply z");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(module);
+        }
+    }
+
+    static void LegacySpawnApplyClearsOrbiterTargets()
+    {
+        using Fixture fixture = Fixture.Create(withSentinel: true);
+        TransformOrbiter orbiter = fixture.Spawn.gameObject.AddComponent<TransformOrbiter>();
+        fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+        Astro sentinel = AstroAt(fixture.Manager, 0);
+        orbiter.SetTargets(new IEditable[] { sentinel });
+        Expect(orbiter.TargetsEditable.Length == 1, "legacy setup did not assign a spawn target");
+
+        var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
+        try
+        {
+            module.Apply("{\"Position\":{\"x\":4,\"y\":5,\"z\":6}}", fixture.Context);
+            ExpectNear(fixture.Spawn.position.x, 4f, "legacy spawn apply x");
+            ExpectNear(fixture.Spawn.position.z, 6f, "legacy spawn apply z");
+            Expect(orbiter.TargetsEditable.Length == 0, "legacy spawn apply did not clear targets");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(module);
+        }
+    }
+
+    static void NewSpawnPayloadResolvesTargetsAfterAstros()
+    {
+        using Fixture fixture = Fixture.Create(withSentinel: false);
+        Astro first = CreateSentinel(fixture, "sentinel-a");
+        Astro second = CreateSentinel(fixture, "sentinel-b");
+        TransformOrbiter orbiter = fixture.Spawn.gameObject.AddComponent<TransformOrbiter>();
+        fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+
+        var payload = new PlayerSpawnPresetPayload
+        {
+            Position = new Vector3(7f, 8f, 9f),
+            Speed = 2f,
+            Radius = 6f,
+            Eccentricity = 0.3f,
+            TargetIndices = new[] { 1, 0 }
+        };
+
+        var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
+        try
+        {
+            module.Apply(JsonUtility.ToJson(payload), fixture.Context);
+            ExpectNear(fixture.Spawn.position.y, 8f, "new spawn apply position");
+            ExpectNear(orbiter.Speed, 2f, "new spawn apply speed");
+            ExpectNear(orbiter.Radius, 6f, "new spawn apply radius");
+            ExpectNear(orbiter.Eccentricity, 0.3f, "new spawn apply eccentricity");
+            Expect(orbiter.TargetsEditable.Length == 2, "new spawn apply target count");
+            Expect(orbiter.TargetsEditable[0] == (IEditable)second, "new spawn first target index");
+            Expect(orbiter.TargetsEditable[1] == (IEditable)first, "new spawn second target index");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(module);
+        }
+    }
+
+    static void SpawnCaptureIncludesOrbitData()
+    {
+        using Fixture fixture = Fixture.Create(withSentinel: true);
+        TransformOrbiter orbiter = fixture.Spawn.gameObject.AddComponent<TransformOrbiter>();
+        fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+        fixture.Spawn.position = new Vector3(3f, 0f, 4f);
+        orbiter.SetSpeed(2.5f);
+        orbiter.SetRadius(7f);
+        orbiter.SetEccentricity(0.4f);
+        orbiter.SetTargets(new IEditable[] { AstroAt(fixture.Manager, 0) });
+
+        var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
+        try
+        {
+            string payload = module.Capture(fixture.Context);
+            Expect(payload.Contains("\"Position\""), "orbiter spawn capture omitted Position");
+            Expect(payload.Contains("\"Speed\""), "orbiter spawn capture omitted Speed");
+            Expect(payload.Contains("\"Radius\""), "orbiter spawn capture omitted Radius");
+            Expect(payload.Contains("\"Eccentricity\""), "orbiter spawn capture omitted Eccentricity");
+            Expect(payload.Contains("\"TargetIndices\""), "orbiter spawn capture omitted TargetIndices");
+            Expect(PresetPayloadJson.TryFromJson(payload, out PlayerSpawnPresetPayload parsed), "orbiter spawn capture did not parse");
+            ExpectNear(parsed.Position.x, 3f, "orbiter spawn capture position");
+            ExpectNear(parsed.Speed, 2.5f, "orbiter spawn capture speed");
+            Expect(parsed.TargetIndices != null && parsed.TargetIndices.Length == 1, "orbiter spawn capture target indices");
+            Expect(parsed.TargetIndices[0] == 0, "orbiter spawn capture target index");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(module);
+        }
+    }
+
+    static Astro CreateSentinel(Fixture fixture, string name)
+    {
+        var sentinelObject = new GameObject(name);
+        sentinelObject.SetActive(false);
+        sentinelObject.transform.SetParent(fixture.Root.transform);
+        var sentinel = sentinelObject.AddComponent<Astro>();
+        AstroList(fixture.Manager).Add(sentinel);
+        return sentinel;
+    }
+
+    static Astro AstroAt(AstroManager manager, int index)
+    {
+        return AstroList(manager)[index];
+    }
+
+    static List<Astro> AstroList(AstroManager manager)
+    {
+        return (List<Astro>)typeof(AstroManager).GetField("_astros", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(manager);
     }
 
     static PresetSchema LoadSchemaAsset()
@@ -535,6 +679,7 @@ public static class PresetSchemaVerification
         public ImpulseResource Impulse;
         public FuelResource Fuel;
         public PresetSessionContext Context;
+        public GameObject Root => _root;
         GameObject _root;
         ThrusterResource _thruster;
         InertiaResource _inertia;
@@ -568,6 +713,7 @@ public static class PresetSchemaVerification
             SetField(fixture.Player, "_inertiaResource", fixture._inertia);
             SetField(fixture.Player, "_fuelResource", fixture.Fuel);
             fixture.Context = new PresetSessionContext(fixture.Manager, fixture.Limits, fixture.Spawn, fixture.Player);
+            SetField(fixture.Manager, "_playerSpawnPoint", fixture.Spawn);
             return fixture;
         }
 

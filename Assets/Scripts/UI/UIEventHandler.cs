@@ -36,7 +36,7 @@ public class UIEventHandler : MonoBehaviour
         _playerData.InertiaResource.InertiaSettingsChanged += HandleInertiaSettingsChanged;
         _playerData.ThrusterResource.ThrusterSettingsChanged += HandleThrusterSettingsChanged;
         PlayerInputController.OnPanelToggled += HandlePanelToggled;
-        Astro.OnEditableClicked += HandleAstroEditableClicked;
+        IEditable.OnEditableClicked += HandleAstroEditableClicked;
         _levelData.StateEntered += HandleStateEntered;
         _levelData.StateExited += HandleStateExited;
     }
@@ -46,7 +46,7 @@ public class UIEventHandler : MonoBehaviour
         _playerData.InertiaResource.InertiaSettingsChanged -= HandleInertiaSettingsChanged;
         _playerData.ThrusterResource.ThrusterSettingsChanged -= HandleThrusterSettingsChanged;
         PlayerInputController.OnPanelToggled -= HandlePanelToggled;
-        Astro.OnEditableClicked -= HandleAstroEditableClicked;
+        IEditable.OnEditableClicked -= HandleAstroEditableClicked;
         _levelData.StateEntered -= HandleStateEntered;
         _levelData.StateExited -= HandleStateExited;
     }
@@ -86,6 +86,7 @@ public class UIEventHandler : MonoBehaviour
     void HandleAstroEditableClicked(IEditable editable)
     {
         if(_levelData.CurrentState != GameState.Precision) return;
+        if (editable is not Astro) return;
         OnUIEvent?.Invoke(new UIEvent(PanelEnum.AstroInfo, editable));
     }
     static RuntimeUIEvent GetRuntimeUIEventForImpulseSettingsChange(ImpulseSettingsChangeType changeType)

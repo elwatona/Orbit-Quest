@@ -12,6 +12,8 @@ public class EditorUIController : MonoBehaviour
     [SerializeField] AstroMovementDependencies _astroMovementDependencies;
     [SerializeField] AstroEditableDataDependencies _astroEditableDataDependencies;
     [SerializeField] AstroSelectorDependencies _astroSelectorDependencies;
+    [SerializeField] GameObject _buttons;
+    [SerializeField] GameObject _deleteButton;
 
     private LevelLimits _levelLimitsUI;
     private PresetList _presetList;
@@ -42,7 +44,7 @@ public class EditorUIController : MonoBehaviour
     }
     void OnEnable()
     {
-        Astro.OnEditableClicked += HandleAstroClicked;
+        IEditable.OnEditableClicked += HandleAstroClicked;
         PresetEvents.OnPresetNamesLoaded += _presetList.LoadPresets;
         PresetEvents.OnPresetSelected += _presetList.HandlePresetSelected;
         PresetEvents.OnPresetApplied += HandlePresetApplied;
@@ -54,10 +56,11 @@ public class EditorUIController : MonoBehaviour
         ToggleSelectingTargets(false);
         _playerEditableData.ConnectPlayerDataToUI();
         ApplyEditionRanges();
+        RefreshSelectionChrome();
     }
     void OnDisable()
     {
-        Astro.OnEditableClicked -= HandleAstroClicked;
+        IEditable.OnEditableClicked -= HandleAstroClicked;
         PresetEvents.OnPresetNamesLoaded -= _presetList.LoadPresets;
         PresetEvents.OnPresetSelected -= _presetList.HandlePresetSelected;
         PresetEvents.OnPresetApplied -= HandlePresetApplied;
@@ -95,6 +98,7 @@ public class EditorUIController : MonoBehaviour
         _presetSave.Toggle(false);
         ClosePresetList();
         if(_isSelectingTargets) CancelSelectingTargets();
+        HideSelectionChrome();
     }
     private void HandleAstroClicked(IEditable editable)
     {
@@ -105,14 +109,20 @@ public class EditorUIController : MonoBehaviour
     private void AstroSelected(IEditable editable)
     {
         _astroMovement.InyectEditable(editable, _selectedEditable);
-        _astroEditableData.InyectEditable(editable, _selectedEditable);
+        if (editable is Astro)
+            _astroEditableData.InyectEditable(editable, _selectedEditable);
+        else if (_selectedEditable is Astro)
+            _astroEditableData.ClearEditable(_selectedEditable);
+
         _selectedEditable = editable;
 
         _astroMovement.Toggle(editable.HasOrbiter());
-        _astroEditableData.Toggle(true);
+        _astroEditableData.Toggle(editable is Astro);
+        RefreshSelectionChrome();
     }
     private void TargetClicked(IEditable editable)
     {
+        if (editable is not Astro) return;
         if(editable == _selectedEditable) return;
         _astroSelector.AstroTargeted(editable);
     }
@@ -129,7 +139,7 @@ public class EditorUIController : MonoBehaviour
                     panel.Toggle(_isSelectingTargets);
                     break;
                 case AstroEditableData:
-                    panel.Toggle(!_isSelectingTargets && _selectedEditable != null);
+                    panel.Toggle(!_isSelectingTargets && _selectedEditable is Astro);
                     break;
                 case AstroMovement:
                     panel.Toggle(!_isSelectingTargets && _selectedEditable != null && _selectedEditable.HasOrbiter());
@@ -139,6 +149,8 @@ public class EditorUIController : MonoBehaviour
                     break;
             }
         }
+
+        RefreshSelectionChrome();
     }
     public void StartSelectingTargets()
     {
@@ -170,7 +182,7 @@ public class EditorUIController : MonoBehaviour
     }
     public void DeleteSelectedAstro()
     {
-        if (_selectedEditable == null) return;
+        if (_selectedEditable is not Astro) return;
 
         _astroMovement.ClearEditable(_selectedEditable);
         _astroEditableData.ClearEditable(_selectedEditable);
@@ -180,6 +192,7 @@ public class EditorUIController : MonoBehaviour
         _selectedEditable.Deselected();
         _astroManager.RemoveAstro(_selectedEditable);
         _selectedEditable = null;
+        HideSelectionChrome();
     }
     public void CloseAstroEditableData()
     {
@@ -192,6 +205,22 @@ public class EditorUIController : MonoBehaviour
         
         _selectedEditable.Deselected();
         _selectedEditable = null;
+        HideSelectionChrome();
+    }
+    void RefreshSelectionChrome()
+    {
+        bool showButtons = !_isSelectingTargets && _selectedEditable != null;
+        if (_buttons != null)
+            _buttons.SetActive(showButtons);
+        if (_deleteButton != null)
+            _deleteButton.SetActive(showButtons && _selectedEditable is Astro);
+    }
+    void HideSelectionChrome()
+    {
+        if (_buttons != null)
+            _buttons.SetActive(false);
+        if (_deleteButton != null)
+            _deleteButton.SetActive(false);
     }
     void HandlePresetApplied()
     {
