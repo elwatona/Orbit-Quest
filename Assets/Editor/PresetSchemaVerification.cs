@@ -33,6 +33,7 @@ public static class PresetSchemaVerification
             LegacySpawnApplyClearsOrbiterTargets();
             NewSpawnPayloadResolvesTargetsAfterAstros();
             SpawnCaptureIncludesOrbitData();
+            SpawnRotationSpeedAppliesWhenKeyPresent();
             SceneWiringMatchesSchema();
 
             Debug.Log("PRESET_VERIFICATION_OK");
@@ -456,6 +457,7 @@ public static class PresetSchemaVerification
             string payload = module.Capture(fixture.Context);
             Expect(payload.Contains("\"Position\""), "bare spawn capture omitted Position");
             Expect(!payload.Contains("\"Speed\""), "bare spawn capture included Speed");
+            Expect(!payload.Contains("\"RotationSpeed\""), "bare spawn capture included RotationSpeed");
             fixture.Spawn.position = Vector3.zero;
             module.Apply(payload, fixture.Context);
             ExpectNear(fixture.Spawn.position.x, 1f, "bare spawn apply x");
@@ -472,10 +474,11 @@ public static class PresetSchemaVerification
     {
         using Fixture fixture = Fixture.Create(withSentinel: true);
         TransformOrbiter orbiter = fixture.Spawn.gameObject.AddComponent<TransformOrbiter>();
-        fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+        SpawnAnchor spawnAnchor = fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
         Astro sentinel = AstroAt(fixture.Manager, 0);
         orbiter.SetTargets(new IEditable[] { sentinel });
         Expect(orbiter.TargetsEditable.Length == 1, "legacy setup did not assign a spawn target");
+        ExpectNear(spawnAnchor.Data.body.rotationSpeed, 100f, "legacy setup spawn rotation default");
 
         var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
         try
@@ -484,6 +487,7 @@ public static class PresetSchemaVerification
             ExpectNear(fixture.Spawn.position.x, 4f, "legacy spawn apply x");
             ExpectNear(fixture.Spawn.position.z, 6f, "legacy spawn apply z");
             Expect(orbiter.TargetsEditable.Length == 0, "legacy spawn apply did not clear targets");
+            ExpectNear(spawnAnchor.Data.body.rotationSpeed, 100f, "legacy spawn apply zeroed rotationSpeed");
         }
         finally
         {
@@ -497,21 +501,16 @@ public static class PresetSchemaVerification
         Astro first = CreateSentinel(fixture, "sentinel-a");
         Astro second = CreateSentinel(fixture, "sentinel-b");
         TransformOrbiter orbiter = fixture.Spawn.gameObject.AddComponent<TransformOrbiter>();
-        fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+        SpawnAnchor spawnAnchor = fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+        ExpectNear(spawnAnchor.Data.body.rotationSpeed, 100f, "new spawn setup rotation default");
 
-        var payload = new PlayerSpawnPresetPayload
-        {
-            Position = new Vector3(7f, 8f, 9f),
-            Speed = 2f,
-            Radius = 6f,
-            Eccentricity = 0.3f,
-            TargetIndices = new[] { 1, 0 }
-        };
+        const string payload = "{\"Position\":{\"x\":7,\"y\":8,\"z\":9},\"Speed\":2,\"Radius\":6,\"Eccentricity\":0.3,\"TargetIndices\":[1,0]}";
 
         var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
         try
         {
-            module.Apply(JsonUtility.ToJson(payload), fixture.Context);
+            Expect(!payload.Contains("\"RotationSpeed\""), "new spawn payload unexpectedly included RotationSpeed");
+            module.Apply(payload, fixture.Context);
             ExpectNear(fixture.Spawn.position.y, 8f, "new spawn apply position");
             ExpectNear(orbiter.Speed, 2f, "new spawn apply speed");
             ExpectNear(orbiter.Radius, 6f, "new spawn apply radius");
@@ -519,6 +518,7 @@ public static class PresetSchemaVerification
             Expect(orbiter.TargetsEditable.Length == 2, "new spawn apply target count");
             Expect(orbiter.TargetsEditable[0] == (IEditable)second, "new spawn first target index");
             Expect(orbiter.TargetsEditable[1] == (IEditable)first, "new spawn second target index");
+            ExpectNear(spawnAnchor.Data.body.rotationSpeed, 100f, "payload without RotationSpeed zeroed spawn spin");
         }
         finally
         {
@@ -530,12 +530,13 @@ public static class PresetSchemaVerification
     {
         using Fixture fixture = Fixture.Create(withSentinel: true);
         TransformOrbiter orbiter = fixture.Spawn.gameObject.AddComponent<TransformOrbiter>();
-        fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+        SpawnAnchor spawnAnchor = fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
         fixture.Spawn.position = new Vector3(3f, 0f, 4f);
         orbiter.SetSpeed(2.5f);
         orbiter.SetRadius(7f);
         orbiter.SetEccentricity(0.4f);
         orbiter.SetTargets(new IEditable[] { AstroAt(fixture.Manager, 0) });
+        spawnAnchor.UpdateBodyRotationSpeed(40f);
 
         var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
         try
@@ -546,11 +547,42 @@ public static class PresetSchemaVerification
             Expect(payload.Contains("\"Radius\""), "orbiter spawn capture omitted Radius");
             Expect(payload.Contains("\"Eccentricity\""), "orbiter spawn capture omitted Eccentricity");
             Expect(payload.Contains("\"TargetIndices\""), "orbiter spawn capture omitted TargetIndices");
+            Expect(payload.Contains("\"RotationSpeed\""), "orbiter spawn capture omitted RotationSpeed");
             Expect(PresetPayloadJson.TryFromJson(payload, out PlayerSpawnPresetPayload parsed), "orbiter spawn capture did not parse");
             ExpectNear(parsed.Position.x, 3f, "orbiter spawn capture position");
             ExpectNear(parsed.Speed, 2.5f, "orbiter spawn capture speed");
+            ExpectNear(parsed.RotationSpeed, 40f, "orbiter spawn capture rotationSpeed");
             Expect(parsed.TargetIndices != null && parsed.TargetIndices.Length == 1, "orbiter spawn capture target indices");
             Expect(parsed.TargetIndices[0] == 0, "orbiter spawn capture target index");
+        }
+        finally
+        {
+            UnityEngine.Object.DestroyImmediate(module);
+        }
+    }
+
+    static void SpawnRotationSpeedAppliesWhenKeyPresent()
+    {
+        using Fixture fixture = Fixture.Create(withSentinel: false);
+        TransformOrbiter orbiter = fixture.Spawn.gameObject.AddComponent<TransformOrbiter>();
+        SpawnAnchor spawnAnchor = fixture.Spawn.gameObject.AddComponent<SpawnAnchor>();
+        ExpectNear(spawnAnchor.Data.body.rotationSpeed, 100f, "rotation apply setup default");
+
+        var module = ScriptableObject.CreateInstance<PlayerSpawnPresetModule>();
+        try
+        {
+            module.Apply("{\"Position\":{\"x\":1,\"y\":0,\"z\":2},\"Speed\":1,\"Radius\":5,\"Eccentricity\":0.5,\"TargetIndices\":[],\"RotationSpeed\":40}", fixture.Context);
+            ExpectNear(spawnAnchor.Data.body.rotationSpeed, 40f, "RotationSpeed 40 was not applied");
+            ExpectNear(orbiter.Speed, 1f, "rotation apply kept orbiter speed");
+
+            spawnAnchor.UpdateBodyRotationSpeed(100f);
+            module.Apply("{\"Position\":{\"x\":1,\"y\":0,\"z\":2},\"Speed\":1,\"Radius\":5,\"Eccentricity\":0.5,\"TargetIndices\":[]}", fixture.Context);
+            ExpectNear(spawnAnchor.Data.body.rotationSpeed, 100f, "payload without RotationSpeed zeroed spawn spin");
+
+            string captured = module.Capture(fixture.Context);
+            Expect(captured.Contains("\"RotationSpeed\""), "orbiter spawn capture omitted RotationSpeed");
+            Expect(PresetPayloadJson.TryFromJson(captured, out PlayerSpawnPresetPayload parsed), "rotation capture did not parse");
+            ExpectNear(parsed.RotationSpeed, 100f, "rotation capture value");
         }
         finally
         {

@@ -27,6 +27,11 @@ public class PlayerSpawnPresetModule : PresetModuleAsset
             ? context.AstroManager.GetAstroTargetIndices(targets)
             : Array.Empty<int>();
 
+        SpawnAnchor spawnAnchor = context.PlayerSpawn.GetComponent<SpawnAnchor>();
+        if (spawnAnchor == null)
+            return SerializeOrbiterPayloadWithoutRotationSpeed(payload);
+
+        payload.RotationSpeed = spawnAnchor.Data.body.rotationSpeed;
         return JsonUtility.ToJson(payload);
     }
 
@@ -47,6 +52,9 @@ public class PlayerSpawnPresetModule : PresetModuleAsset
 
             TransformOrbiter orbiter = context.PlayerSpawn.GetComponent<TransformOrbiter>();
             SpawnAnchor spawnAnchor = context.PlayerSpawn.GetComponent<SpawnAnchor>();
+            if (payload.Contains("\"RotationSpeed\"") && spawnAnchor != null)
+                spawnAnchor.UpdateBodyRotationSpeed(parsed.RotationSpeed);
+
             bool hasOrbiterKeys = payload.Contains("\"Speed\"") || payload.Contains("\"TargetIndices\"");
             if (!hasOrbiterKeys)
             {
@@ -71,6 +79,18 @@ public class PlayerSpawnPresetModule : PresetModuleAsset
         {
             Debug.LogError($"Preset module '{Id}' failed to apply payload: {exception}");
         }
+    }
+
+    static string SerializeOrbiterPayloadWithoutRotationSpeed(PlayerSpawnPresetPayload payload)
+    {
+        return JsonUtility.ToJson(new PlayerSpawnOrbiterPresetPayload
+        {
+            Position = payload.Position,
+            Speed = payload.Speed,
+            Radius = payload.Radius,
+            Eccentricity = payload.Eccentricity,
+            TargetIndices = payload.TargetIndices
+        });
     }
 
     static void ApplyOrbiterValue(SpawnAnchor spawnAnchor, TransformOrbiter orbiter, PlayerSpawnPresetPayload parsed)
@@ -126,6 +146,17 @@ public class PlayerSpawnPresetModule : PresetModuleAsset
 
 [Serializable]
 public struct PlayerSpawnPresetPayload
+{
+    public Vector3 Position;
+    public float Speed;
+    public float Radius;
+    public float Eccentricity;
+    public int[] TargetIndices;
+    public float RotationSpeed;
+}
+
+[Serializable]
+struct PlayerSpawnOrbiterPresetPayload
 {
     public Vector3 Position;
     public float Speed;

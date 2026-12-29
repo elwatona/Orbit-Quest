@@ -8,6 +8,7 @@ public class SpawnAnchor : MonoBehaviour, IPointerDownHandler, IEditable, IDragH
 
     [SerializeField] PlayerData _playerData;
     [SerializeField] LevelData _levelData;
+    [SerializeField] float _rotationSpeed = 100f;
 
     TransformOrbiter _orbiter;
 
@@ -22,7 +23,7 @@ public class SpawnAnchor : MonoBehaviour, IPointerDownHandler, IEditable, IDragH
             return new EditableData
             {
                 type = AstroType.None,
-                body = default,
+                body = new EditableBodyData { rotationSpeed = _rotationSpeed },
                 orbit = default,
                 orbiter = new EditableOrbiterData
                 {
@@ -50,6 +51,13 @@ public class SpawnAnchor : MonoBehaviour, IPointerDownHandler, IEditable, IDragH
     {
         CacheReferences();
         ApplyOrbitPathPresence();
+    }
+
+    void Update()
+    {
+        float deltaDegrees = _rotationSpeed * Time.deltaTime;
+        transform.Rotate(Vector3.up, deltaDegrees, Space.World);
+        transform.Rotate(Vector3.right, deltaDegrees, Space.World);
     }
 
     void CacheReferences()
@@ -107,6 +115,7 @@ public class SpawnAnchor : MonoBehaviour, IPointerDownHandler, IEditable, IDragH
 
     public void UpdateBodyRotationSpeed(float rotationSpeed)
     {
+        _rotationSpeed = rotationSpeed;
     }
 
     public void UpdateExplorationMinimumTime(float minimumTime)
